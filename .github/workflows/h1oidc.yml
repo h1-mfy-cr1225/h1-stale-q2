@@ -1,0 +1,29 @@
+name: h1oidc
+on: push
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  exchange:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: exchange only, never print a token
+        shell: bash
+        run: |
+          set -u
+          curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.mergify.com" -o id.json
+          IDT=$(jq -r .value id.json); echo "::add-mask::$IDT"
+          claims() { cut -d. -f2 | tr '_-' '/+' | awk '{while(length($0)%4)$0=$0"=";print}' | base64 -d 2>/dev/null; }
+          echo "H1 CLAIMS $(printf %s "$IDT" | claims | jq -c '{event_name,ref,ref_type,ref_protected,base_ref,head_ref,sub,repository,actor,workflow_ref,run_id}')"
+          jq -n --arg t "$IDT" '{id_token:$t}' > body.json
+          CODE=$(curl -sS -o resp.json -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data @body.json https://api.mergify.com/v1/ci/oidc/exchange)
+          TOK=$(jq -r '.token // empty' resp.json 2>/dev/null || true)
+          [ -n "$TOK" ] && echo "::add-mask::$TOK"
+          echo "H1 EXCHANGE status=$CODE fields=$(jq -c 'keys' resp.json 2>/dev/null) expires_in=$(jq -c '.expires_in // null' resp.json 2>/dev/null)"
+          if [ -n "$TOK" ]; then
+            echo "H1 TOKEN length=${#TOK} claim_names=$(printf %s "$TOK" | claims | jq -c 'keys' 2>/dev/null) permissions=$(printf %s "$TOK" | claims | jq -c '.permissions // .scopes // .scope // null' 2>/dev/null)"
+          else
+            echo "H1 ERROR $(head -c 1500 resp.json)"
+          fi
+          rm -f id.json body.json resp.json
