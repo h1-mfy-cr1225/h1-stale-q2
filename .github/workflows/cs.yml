@@ -1,0 +1,11 @@
+name: cs
+on:
+  pull_request:
+    branches: [cs-base, cs-ctl]
+permissions: {}
+jobs:
+  h1-bound:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: "true"
